@@ -1,0 +1,16 @@
+name = "BerkeleyChecks"
+version = "1.0.0"
+defaultTargets = ["Verify"]
+
+[[lean_lib]]
+name = "Verify"
+globs = ["Action","Agenda","Arena","Axioms","Candidates","Compilation","Conclusion","Control","Countermodel","Def","DefTac","Derivation","Embeddings","Escape","FiniteNames","FirstOrder","Fragment","Ketonen","KetonenBase","Landings","LocalRows","Lower","Models","Omega","Ordinal","Rank","Recursion","Responses","Saturation","Sentence","Sets","Single","Tableau","Thin","ThinHeights","TransitiveHull","TwoMaps","Upper","Verify"]
+moreLeanArgs = ["--trust=0"]
+
+[[lean_lib]]
+name = "Challenge"
+moreLeanArgs = ["--trust=0"]
+
+[[lean_lib]]
+name = "Solution"
+moreLeanArgs = ["--trust=0"]

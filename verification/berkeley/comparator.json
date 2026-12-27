@@ -1,0 +1,26 @@
+{
+  "challenge_module": "Challenge",
+  "solution_module": "Solution",
+  "theorem_names": [
+    "frozenProof",
+    "frozenEntails",
+    "frozenComplete",
+    "frozenSound",
+    "frozenFinite",
+    "frozenModels",
+    "frozenSeparation",
+    "frozenReplacement",
+    "frozenProto",
+    "frozenBerkeley",
+    "frozenClub",
+    "frozenMeaning",
+    "frozenFiniteProto",
+    "frozenInduction",
+    "frozenRecursion"
+  ],
+  "permitted_axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ]
+}

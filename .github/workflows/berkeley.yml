@@ -1,0 +1,97 @@
+name: Berkeley proof verification
+on:
+  push:
+    paths: ['berkeley/lean/**', 'verification/berkeley/**', '.github/workflows/berkeley.yml']
+  pull_request:
+    paths: ['berkeley/lean/**', 'verification/berkeley/**', '.github/workflows/berkeley.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ matrix.task }} (Lean ${{ matrix.lean }})
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - task: Original kernel replay
+            lean: '4.33.1'
+            digest: '890afd185370f85666025b883914ab4f4b339136f8c96167b69cfb62aecaf235'
+          - task: Five locks and seven semantic audits
+            lean: '4.36.0'
+            digest: '2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb'
+    env:
+      VERSION: ${{ matrix.lean }}
+      DIGEST: ${{ matrix.digest }}
+      LEAN_NUM_THREADS: '2'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify original proof tree and record inputs
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          git rev-parse HEAD | tee evidence/commit.txt
+          git rev-parse HEAD:berkeley/lean | tee evidence/tree.txt
+          test "$(cat evidence/tree.txt)" = 1b5bfd2f041389e0e61e91afc378340d86d0ba0d
+          test "$(cat berkeley/lean/lean-toolchain)" = 'leanprover/lean4:v4.33.1'
+          sha256sum berkeley/lean/* verification/berkeley/* .github/workflows/berkeley.yml >evidence/inputs.sha256
+      - name: Install checksum-pinned upstream SDK
+        run: |
+          set -euo pipefail
+          if ! command -v bwrap || ! command -v zstd; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends bubblewrap zstd
+          fi
+          test -d /run/user || sudo mkdir -p /run/user
+          archive="$RUNNER_TEMP/lean-$VERSION-linux.tar.zst"
+          curl -fsSL --retry 4 -o "$archive" "https://github.com/leanprover/lean4/releases/download/v$VERSION/lean-$VERSION-linux.tar.zst"
+          echo "$DIGEST  $archive" | sha256sum -c -
+          tar --zstd -xf "$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/lean-$VERSION-linux/bin" >> "$GITHUB_PATH"
+      - name: Original source build at trust zero and fresh kernel replay
+        if: matrix.lean == '4.33.1'
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/trust"
+          cat > "$RUNNER_TEMP/trust/lean" <<'SH'
+          #!/bin/bash
+          exec "$RUNNER_TEMP/lean-$VERSION-linux/bin/lean" --trust=0 "$@"
+          SH
+          chmod +x "$RUNNER_TEMP/trust/lean"
+          PATH="$RUNNER_TEMP/trust:$PATH" python3 berkeley/lean/check.py --replay 2>&1 | tee evidence/native.log
+      - name: Check SDK and prepare isolated Lake project
+        if: matrix.lean == '4.36.0'
+        run: |
+          set -euo pipefail
+          bwrap --unshare-all --ro-bind / / --proc /proc --dev /dev -- /usr/bin/true
+          python3 verification/berkeley/sdk_check.py "$RUNNER_TEMP/lean-$VERSION-linux.tar.zst" | tee evidence/sdk.log
+          mkdir work
+          cp berkeley/lean/*.lean berkeley/lean/check.py verification/berkeley/* work/
+          echo "leanprover/lean4:v$VERSION" > work/lean-toolchain
+      - name: D1–D7, L1–L5, negative control and complete safe export
+        if: matrix.lean == '4.36.0'
+        working-directory: work
+        run: bash verify.sh
+      - name: Validate input integrity
+        if: always()
+        run: |
+          sha256sum -c evidence/inputs.sha256
+          git diff --exit-code -- berkeley/lean
+      - name: Save verification evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: berkeley-${{ matrix.lean }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          path: |
+            evidence/
+            work/evidence/
